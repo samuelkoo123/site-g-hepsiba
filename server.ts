@@ -4,6 +4,7 @@ import { createServer as createViteServer } from "vite";
 import Database from "better-sqlite3";
 import path from "path";
 import { fileURLToPath } from "url";
+import { GoogleGenAI, Modality } from "@google/genai";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,6 +65,17 @@ db.exec(`
     date TEXT,
     type TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS notification_logs (
+    id TEXT PRIMARY KEY,
+    eventId TEXT,
+    eventTitle TEXT,
+    type TEXT,
+    script TEXT,
+    audioData TEXT,
+    sentAt TEXT,
+    status TEXT
+  );
 `);
 
 async function startServer() {
@@ -71,7 +83,7 @@ async function startServer() {
   const PORT = 3000;
 
   // Migration: Assign IDs to legacy records missing them
-  const tables = ["inquiries", "resources", "guestbook", "testimonies", "sponsorships", "calendar_events"];
+  const tables = ["inquiries", "resources", "guestbook", "testimonies", "sponsorships", "calendar_events", "notification_logs"];
   tables.forEach(table => {
     try {
       const rows = db.prepare(`SELECT rowid, * FROM ${table} WHERE id IS NULL OR id = ''`).all();
@@ -95,6 +107,7 @@ async function startServer() {
       const testimonies = db.prepare("SELECT * FROM testimonies ORDER BY date DESC").all();
       const sponsorships = db.prepare("SELECT * FROM sponsorships ORDER BY date DESC").all();
       const calendarEvents = db.prepare("SELECT * FROM calendar_events ORDER BY date ASC").all();
+      const notificationLogs = db.prepare("SELECT * FROM notification_logs ORDER BY sentAt DESC LIMIT 50").all();
 
       res.json({
         inquiries,
@@ -102,7 +115,8 @@ async function startServer() {
         guestbook,
         testimonies,
         sponsorships,
-        calendarEvents
+        calendarEvents,
+        notificationLogs
       });
     } catch (error) {
       console.error("Fetch Error:", error);
@@ -201,6 +215,126 @@ async function startServer() {
     } catch (error) {
       console.error("Delete Error:", error);
       res.status(500).json({ error: "Failed to delete data" });
+    }
+  });
+
+  // Gemini Witty Notification Logic
+  const generateWittyAudio = async (event: any, type: string) => {
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+    const daysMap: Record<string, string> = {
+      '7_days': '7일 전',
+      '3_days': '3일 전',
+      '1_days': '1일 전',
+      'manual': '지금 당장'
+    };
+
+    const prompt = `
+      당신은 헵시바 선교회의 위트 있고 유머러스한 알림 비서입니다.
+      다음 일정에 대해 ${daysMap[type]} 알림 음성 메시지 대본을 작성하고 읽어주세요.
+      
+      일정 제목: ${event.title}
+      상세 설명: ${event.description}
+      일정 날짜: ${event.date}
+      
+      지침:
+      1. 아주 재미있고, 위트 있으며, 성도님들이 웃을 수 있는 따뜻한 유머를 섞어주세요.
+      2. 선교회 분위기에 맞게 정중하면서도 친근하게 말해주세요.
+      3. 대본은 한국어로 작성하세요.
+      4. "안녕하세요! 헵시바 알림이입니다~"로 시작해서 재미있는 멘트를 날려주세요.
+      5. 마지막에는 "잊지 마세요!"라고 말해주세요.
+    `;
+
+    try {
+      const response = await ai.models.generateContent({
+        model: "gemini-2.5-flash-preview-tts",
+        contents: [{ parts: [{ text: prompt }] }],
+        config: {
+          responseModalities: [Modality.AUDIO],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: 'Kore' },
+            },
+          },
+        },
+      });
+
+      const audioPart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+      const textPart = response.candidates?.[0]?.content?.parts?.find(p => p.text);
+      
+      return {
+        audioData: audioPart?.inlineData?.data || "",
+        script: textPart?.text || "대본 생성 실패"
+      };
+    } catch (error) {
+      console.error("Gemini TTS Error:", error);
+      return null;
+    }
+  };
+
+  const checkAndSendNotifications = async () => {
+    const now = new Date();
+    // Only check at 06:00 AM (approximate check every minute)
+    if (now.getHours() !== 6 || now.getMinutes() !== 0) return;
+
+    try {
+      const events = db.prepare("SELECT * FROM calendar_events WHERE type = 'official'").all();
+      for (const event of events as any[]) {
+        const eventDate = new Date(event.date);
+        const diffDays = Math.ceil((eventDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+
+        let type: '7_days' | '3_days' | '1_days' | null = null;
+        if (diffDays === 7) type = '7_days';
+        else if (diffDays === 3) type = '3_days';
+        else if (diffDays === 1) type = '1_days';
+
+        if (type) {
+          // Check if already sent
+          const existing = db.prepare("SELECT * FROM notification_logs WHERE eventId = ? AND type = ?").get(event.id, type);
+          if (!existing) {
+            console.log(`Sending ${type} notification for: ${event.title}`);
+            const result = await generateWittyAudio(event, type);
+            if (result) {
+              const logId = Math.random().toString(36).substr(2, 9);
+              db.prepare(`
+                INSERT INTO notification_logs (id, eventId, eventTitle, type, script, audioData, sentAt, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              `).run(logId, event.id, event.title, type, result.script, result.audioData, new Date().toISOString(), 'success');
+              
+              // In a real app, you would call Kakao API here with the audio/script
+              console.log(`[SIMULATED KAKAO] Sent witty audio to KakaoTalk for ${event.title}`);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Notification Scheduler Error:", error);
+    }
+  };
+
+  // Run scheduler every minute
+  setInterval(checkAndSendNotifications, 60000);
+
+  app.post("/api/test-notification", async (req, res) => {
+    const { eventId } = req.body;
+    try {
+      const event = db.prepare("SELECT * FROM calendar_events WHERE id = ?").get(eventId);
+      if (!event) return res.status(404).json({ error: "Event not found" });
+
+      const result = await generateWittyAudio(event, 'manual');
+      if (result) {
+        const logId = Math.random().toString(36).substr(2, 9);
+        db.prepare(`
+          INSERT INTO notification_logs (id, eventId, eventTitle, type, script, audioData, sentAt, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(logId, (event as any).id, (event as any).title, 'manual', result.script, result.audioData, new Date().toISOString(), 'success');
+        
+        res.json({ success: true, script: result.script, audioData: result.audioData });
+      } else {
+        res.status(500).json({ error: "Failed to generate witty audio" });
+      }
+    } catch (error) {
+      console.error("Test Notification Error:", error);
+      res.status(500).json({ error: "Internal server error" });
     }
   });
 

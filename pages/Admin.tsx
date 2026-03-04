@@ -178,6 +178,7 @@ const Admin: React.FC = () => {
   }
 
   const currentList = data[view as keyof typeof data];
+  const isFirebaseConfigured = !!import.meta.env.VITE_FIREBASE_API_KEY;
 
   const renderCalendar = () => {
     const year = currentMonth.getFullYear();
@@ -237,6 +238,21 @@ const Admin: React.FC = () => {
           </h1>
           <p className="text-gray-500 mt-2">SQLite DB 데이터와 실시간 연동 중입니다.</p>
         </div>
+
+        {!isFirebaseConfigured && (
+          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 max-w-md animate-pulse">
+            <div className="bg-amber-100 p-2 rounded-full">
+              <ExternalLink className="w-5 h-5 text-amber-600" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-amber-800">외부 서버(Hostinger 등) 배포 주의사항</p>
+              <p className="text-xs text-amber-700 mt-1 leading-relaxed">
+                현재 로컬 SQLite DB를 사용 중입니다. Hostinger와 같은 외부 서버에서 데이터 저장이 작동하려면 
+                Firebase 연동이 필요합니다. .env 파일에 Firebase 설정을 추가해주세요.
+              </p>
+            </div>
+          </div>
+        )}
         
         <div className="flex flex-wrap items-center bg-white p-2 rounded-[1.5rem] shadow-sm border border-orange-50 gap-2">
           <button 

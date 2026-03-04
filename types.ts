@@ -52,6 +52,17 @@ export interface CalendarEvent {
   type: 'personal' | 'official';
 }
 
+export interface NotificationLog {
+  id: string;
+  eventId: string;
+  eventTitle: string;
+  type: '7_days' | '3_days' | '1_days' | 'manual';
+  script: string;
+  audioData: string; // base64
+  sentAt: string;
+  status: 'success' | 'failed';
+}
+
 export enum Page {
   Home = 'home',
   About = 'about',
