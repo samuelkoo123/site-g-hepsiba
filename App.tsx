@@ -11,6 +11,7 @@ import AiMentor from './pages/AiMentor';
 import Resources from './pages/Resources';
 import Support from './pages/Support';
 import Admin from './pages/Admin';
+import { motion, AnimatePresence } from 'motion/react';
 
 const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<Page>(Page.Home);
@@ -38,7 +39,17 @@ const App: React.FC = () => {
     <div className="flex flex-col min-h-screen selection:bg-orange-100">
       <Navbar currentPage={currentPage} onNavigate={setCurrentPage} />
       <main className="flex-grow pt-16">
-        {renderPage()}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={currentPage}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.3, ease: "easeInOut" }}
+          >
+            {renderPage()}
+          </motion.div>
+        </AnimatePresence>
       </main>
       <Footer onNavigate={setCurrentPage} />
     </div>

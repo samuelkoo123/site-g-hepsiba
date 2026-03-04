@@ -1,8 +1,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { Inquiry, Resource, GuestbookEntry, Testimony, Sponsorship, CalendarEvent } from '../types';
-import { LayoutDashboard, MessageSquare, Heart, BookOpen, Trash2, Quote, Loader2, RefreshCcw, ExternalLink, Phone, Handshake, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { LayoutDashboard, MessageSquare, Heart, BookOpen, Trash2, Quote, Loader2, RefreshCcw, ExternalLink, Phone, Handshake, Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, BarChart3 } from 'lucide-react';
 import { db } from '../db';
+import { motion, AnimatePresence } from 'motion/react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 const Admin: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -178,7 +180,14 @@ const Admin: React.FC = () => {
   }
 
   const currentList = data[view as keyof typeof data];
-  const isFirebaseConfigured = !!import.meta.env.VITE_FIREBASE_API_KEY;
+
+  const chartData = [
+    { name: '문의', count: data.inquiries.length, color: '#f97316' },
+    { name: '후원', count: data.sponsorships.length, color: '#10b981' },
+    { name: '방명록', count: data.guestbook.length, color: '#3b82f6' },
+    { name: '간증', count: data.testimonies.length, color: '#8b5cf6' },
+    { name: '자료', count: data.resources.length, color: '#ec4899' },
+  ];
 
   const renderCalendar = () => {
     const year = currentMonth.getFullYear();
@@ -238,21 +247,6 @@ const Admin: React.FC = () => {
           </h1>
           <p className="text-gray-500 mt-2">SQLite DB 데이터와 실시간 연동 중입니다.</p>
         </div>
-
-        {!isFirebaseConfigured && (
-          <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-start gap-3 max-w-md animate-pulse">
-            <div className="bg-amber-100 p-2 rounded-full">
-              <ExternalLink className="w-5 h-5 text-amber-600" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-amber-800">외부 서버(Hostinger 등) 배포 주의사항</p>
-              <p className="text-xs text-amber-700 mt-1 leading-relaxed">
-                현재 로컬 SQLite DB를 사용 중입니다. Hostinger와 같은 외부 서버에서 데이터 저장이 작동하려면 
-                Firebase 연동이 필요합니다. .env 파일에 Firebase 설정을 추가해주세요.
-              </p>
-            </div>
-          </div>
-        )}
         
         <div className="flex flex-wrap items-center bg-white p-2 rounded-[1.5rem] shadow-sm border border-orange-50 gap-2">
           <button 
@@ -286,6 +280,51 @@ const Admin: React.FC = () => {
           ))}
         </div>
       </header>
+
+      <motion.div 
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-12"
+      >
+        <div className="lg:col-span-2 bg-white p-8 rounded-[2.5rem] shadow-xl border border-orange-50">
+          <div className="flex items-center gap-3 mb-6">
+            <BarChart3 className="text-orange-500" />
+            <h3 className="text-xl font-bold text-gray-800 serif">데이터 통계</h3>
+          </div>
+          <div className="h-[250px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#64748b' }} />
+                <Tooltip 
+                  cursor={{ fill: '#f8fafc' }}
+                  contentStyle={{ borderRadius: '1rem', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                />
+                <Bar dataKey="count" radius={[6, 6, 0, 0]} barSize={40}>
+                  {chartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        <div className="bg-orange-500 p-8 rounded-[2.5rem] shadow-xl text-white flex flex-col justify-between">
+          <div>
+            <h3 className="text-2xl font-bold serif mb-2">선교회 현황</h3>
+            <p className="text-orange-100 text-sm">현재 등록된 모든 데이터의 총합입니다.</p>
+          </div>
+          <div className="text-6xl font-bold serif">
+            {chartData.reduce((acc, curr) => acc + curr.count, 0)}
+            <span className="text-2xl ml-2">건</span>
+          </div>
+          <div className="flex items-center gap-2 text-orange-100 text-sm">
+            <RefreshCcw size={14} />
+            <span>실시간 동기화 중</span>
+          </div>
+        </div>
+      </motion.div>
 
       {view === 'calendar' ? (
         <div className="bg-white rounded-[2.5rem] shadow-xl border border-orange-50 overflow-hidden p-8 animate-in slide-in-from-bottom-4 duration-500">

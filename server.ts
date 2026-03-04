@@ -9,7 +9,8 @@ import { GoogleGenAI, Modality } from "@google/genai";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const db = new Database("hephzibah.db");
+const dbPath = path.join(__dirname, "hephzibah.db");
+const db = new Database(dbPath);
 
 // Initialize tables
 db.exec(`
